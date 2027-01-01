@@ -64,6 +64,7 @@
 		"dev": "vite",
 		"build": "tsc && vite build",
 		"test": "vitest run --browser.headless",
+		"test:types": "npm run build && tsc --strict --noEmit --module NodeNext tests/node-resolution.mts",
 		"coverage": "vitest run --coverage --browser.headless",
 		"test:watch": "vitest --ui",
 		"semantic-release": "semantic-release"

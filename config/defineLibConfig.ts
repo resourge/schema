@@ -1,5 +1,8 @@
 import deepmerge from '@fastify/deepmerge';
-import { defineConfig, type UserConfigExport } from 'vite';
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { preProcessFile } from 'typescript';
+import { defineConfig, normalizePath, type UserConfigExport } from 'vite';
 import banner from 'vite-plugin-banner';
 import dts from 'vite-plugin-dts';
 
@@ -37,6 +40,36 @@ const POSTAL_CODE_INDEX = './src/lib/postalCodes/index.ts';
 const PHONE_NUMBER_INDEX = './src/lib/phoneNumbers/index.ts';
 
 const deepMerge = deepmerge();
+
+// Node ESM needs explicit file names even for imports between declarations.
+async function resolveDeclarationImports(files: Map<string, string>) {
+	const writes = [];
+
+	for (const [file, source] of files) {
+		if (!file.endsWith('.d.ts')) {
+			continue;
+		}
+
+		let output = source;
+		// Edit from right to left so earlier offsets remain valid.
+		for (const { end, fileName } of preProcessFile(source).importedFiles.reverse()) {
+			if (!fileName.startsWith('.')) {
+				continue;
+			}
+
+			const target = normalizePath(path.resolve(path.dirname(file), fileName));
+			const suffix = ['', '/index'].find((part) => files.has(`${target}${part}.d.ts`));
+
+			if (suffix !== undefined) {
+				output = output.slice(0, end + 1) + `${suffix}.js` + output.slice(end + 1);
+			}
+		}
+		if (output !== source) {
+			writes.push(writeFile(file, output));
+		}
+	}
+	await Promise.all(writes);
+}
 
 export const defineLibConfig = (
 	config: UserConfigExport,
@@ -79,7 +112,10 @@ export const defineLibConfig = (
 		plugins: [
 			banner(createBanner()),
 			dts({
-				afterBuild,
+				async afterBuild(files) {
+					await resolveDeclarationImports(files);
+					await afterBuild?.();
+				},
 
 				bundledPackages: packagesNames,
 				compilerOptions: {
